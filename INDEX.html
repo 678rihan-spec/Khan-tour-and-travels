@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Khan Tour and Travels - Bus Booking</title>
+<style>
+body { font-family: Arial; text-align:center; background:#f2f2f2; margin:0;}
+.header { background:#0d47a1; color:white; padding:20px; font-size:28px; font-weight:bold;}
+.container { background:white; padding:20px; margin:20px auto; width:600px; border-radius:10px; box-shadow:0 0 10px gray;}
+input, button, select { padding:8px; margin:8px; width:90%; }
+button { background:#0d47a1; color:white; border:none; cursor:pointer; }
+button:disabled { background:gray; }
+.seat { width:40px; height:40px; margin:3px; display:inline-block; line-height:40px; background:green; color:white; cursor:pointer; border-radius:5px;}
+.booked { background:red !important; cursor:not-allowed;}
+.selected { background:orange !important;}
+.row { margin-bottom:10px; }
+.left, .right { display:inline-block; vertical-align:top;}
+.left { margin-right:50px;}
+.sofa { margin-top:15px;}
+#mySeatsSheet, #adminSheet, #adminLogin { margin-top:20px; background:#e3f2fd; padding:10px; border-radius:8px; text-align:left;}
+#mySeatsSheet, #adminSheet, #adminLogin { display:none;}
+table { width:100%; border-collapse: collapse; margin-top:10px;}
+th, td { border:1px solid black; padding:5px;}
+</style>
+</head>
+<body>
+
+<div class="header">KHAN TOUR AND TRAVELS</div>
+
+<!-- User Booking Sheet -->
+<div class="container" id="bookingSheet">
+<h2>52 Seater Bus Ticket Booking</h2>
+
+<input type="text" id="name" placeholder="Enter Your Name" oninput="checkForm()"><br>
+<input type="tel" id="mobile" placeholder="Enter Indian Mobile Number" oninput="checkForm()"><br>
+
+<input type="date" id="date"
+onclick="this.showPicker()"
+oninput="this.blur()"
+onchange="loadSeats(); checkForm();"><br>
+
+<h3>Select Seats (â¹300 per seat)</h3>
+<div id="seatsContainer"></div>
+
+<button id="payBtn" onclick="makePayment()" disabled>Proceed to Payment</button>
+<button onclick="openMySeatsSheet()">My Seats</button>
+<button onclick="openAdminLogin()">Admin Login</button>
+
+<div id="message"></div>
+</div>
+
+<!-- My Seats Sheet -->
+<div class="container" id="mySeatsSheet">
+<h2>Check Your Booked Seats</h2>
+<input type="text" id="checkName" placeholder="Enter Name"><br>
+<input type="tel" id="checkMobile" placeholder="Enter Mobile"><br>
+<button onclick="displayMySeats()">Show My Seats</button>
+<div id="mySeatsContainer"></div>
+<button onclick="backToBooking()">Back to Booking</button>
+</div>
+
+<!-- Admin Login -->
+<div class="container" id="adminLogin">
+<h2>Admin Login</h2>
+<input type="password" id="adminPassword" placeholder="Enter Admin Password"><br>
+<button onclick="checkAdminPassword()">Login</button>
+<button onclick="backToBooking()">Back</button>
+<div id="adminLoginMsg"></div>
+</div>
+
+<!-- Admin Sheet -->
+<div class="container" id="adminSheet">
+<h2>Admin Dashboard</h2>
+<input type="date" id="adminDate" onclick="this.showPicker()" oninput="this.blur()" onchange="loadAdminBookings()"><br>
+<h3>All Bookings</h3>
+<div id="adminBookingsContainer"></div>
+
+<h3>Pre-Book Seats (without payment)</h3>
+<input type="text" id="adminName" placeholder="Name">
+<input type="tel" id="adminMobile" placeholder="Mobile">
+<div id="adminSeatSelection"></div>
+<button onclick="adminPreBookSeats()">Book Seats</button><br>
+<button onclick="resetSeats()">Reset All Seats for Date</button>
+<button onclick="adminLogout()">Logout</button>
+<div id="adminMsg"></div>
+</div>
+
+<script>
+const seatPrice = 300;
+let selectedSeats = [];
+let seatsContainer = document.getElementById("seatsContainer");
+let payBtn = document.getElementById("payBtn");
+let dateInput = document.getElementById("date");
+let mySeatsContainer = document.getElementById("mySeatsContainer");
+
+// Minimum date today
+let today = new Date();
+let dd = String(today.getDate()).padStart(2,'0');
+let mm = String(today.getMonth()+1).padStart(2,'0');
+let yyyy = today.getFullYear();
+let todayFormatted = yyyy + '-' + mm + '-' + dd;
+dateInput.setAttribute('min', todayFormatted);
+dateInput.value = todayFormatted;
+document.getElementById("adminDate").setAttribute('min', todayFormatted);
+document.getElementById("adminDate").value = todayFormatted;
+
+// --- Create seats layout ---
+function createSeats(container){
+    container.innerHTML="";
+    let seatNumber=1;
+    for(let i=0;i<9;i++){
+        let row=document.createElement("div"); row.classList.add("row");
+        let left=document.createElement("div"); left.classList.add("left");
+        let right=document.createElement("div"); right.classList.add("right");
+        for(let j=0;j<2;j++){ left.appendChild(createSeat(seatNumber++)); }
+        for(let j=0;j<3;j++){ right.appendChild(createSeat(seatNumber++)); }
+        row.appendChild(left); row.appendChild(right); container.appendChild(row);
+    }
+    let sofaRow=document.createElement("div"); sofaRow.classList.add("row","sofa");
+    for(let i=0;i<7;i++){ sofaRow.appendChild(createSeat(seatNumber++)); }
+    container.appendChild(sofaRow);
+}
+function createSeat(number){
+    let seat=document.createElement("div"); seat.classList.add("seat"); seat.innerText=number;
+    seat.onclick=toggleSeat; return seat;
+}
+function toggleSeat(){
+    if(this.classList.contains("booked")) return;
+    let seatNo=this.innerText;
+    if(this.classList.contains("selected")){
+        this.classList.remove("selected");
+        selectedSeats = selectedSeats.filter(s=>s!==seatNo);
+    } else {
+        this.classList.add("selected");
+        selectedSeats.push(seatNo);
+    }
+    checkForm();
+}
+function checkForm(){
+    let name = document.getElementById("name").value.trim();
+    let mobile = document.getElementById("mobile").value.replace(/\D/g,'').trim();
+    let date = dateInput.value;
+    let mobilePattern=/^[6-9][0-9]{9}$/;
+    payBtn.disabled = !(name && mobilePattern.test(mobile) && date && selectedSeats.length>0);
+}
+
+// --- Make payment and save booking per user ---
+function makePayment(){
+    let name = document.getElementById("name").value.trim();
+    let mobile = document.getElementById("mobile").value.replace(/\D/g,'').trim();
+    let date = dateInput.value;
+
+    let bookedSeats=JSON.parse(localStorage.getItem(date))||[];
+    bookedSeats = bookedSeats.concat(selectedSeats);
+    localStorage.setItem(date, JSON.stringify(bookedSeats));
+
+    let userKey = date+"_"+mobile;
+    let userData = JSON.parse(localStorage.getItem(userKey)) || {name:name, seats:[], totalAmount:0};
+    userData.seats = userData.seats.concat(selectedSeats);
+    userData.totalAmount = userData.seats.length * seatPrice;
+    localStorage.setItem(userKey, JSON.stringify(userData));
+
+    document.querySelectorAll(".selected").forEach(seat=>{
+        seat.classList.remove("selected");
+        seat.classList.add("booked");
+    });
+
+    document.getElementById("message").innerHTML=
+    "â Booking Confirmed!<br>Seats: "+selectedSeats.join(", ")+"<br>Date: "+date+
+    "<br>Total Amount: â¹"+(selectedSeats.length * seatPrice);
+
+    selectedSeats=[]; payBtn.disabled=true;
+}
+
+// --- Load seats for user ---
+function loadSeats(){
+    createSeats(seatsContainer); selectedSeats=[];
+    let date=dateInput.value;
+    let bookedSeats=JSON.parse(localStorage.getItem(date))||[];
+    document.querySelectorAll("#seatsContainer .seat").forEach(seat=>{
+        if(bookedSeats.includes(seat.innerText)){
+            seat.classList.add("booked");
+        }
+    });
+    checkForm();
+}
+
+// --- My Seats sheet ---
+function openMySeatsSheet(){
+    document.getElementById("bookingSheet").style.display="none";
+    document.getElementById("mySeatsSheet").style.display="block";
+    mySeatsContainer.style.display="none";
+}
+function backToBooking(){
+    document.getElementById("mySeatsSheet").style.display="none";
+    document.getElementById("adminLogin").style.display="none";
+    document.getElementById("adminSheet").style.display="none";
+    document.getElementById("bookingSheet").style.display="block";
+    document.getElementById("message").innerHTML="";
+}
+function displayMySeats(){
+    let checkName = document.getElementById("checkName").value.trim().toLowerCase();
+    let checkMobile = document.getElementById("checkMobile").value.replace(/\D/g,'').trim();
+    let date = dateInput.value;
+    let userKey = date+"_"+checkMobile;
+    let userData = JSON.parse(localStorage.getItem(userKey));
+
+    if(userData && userData.name.toLowerCase()===checkName){
+        mySeatsContainer.innerHTML = "<strong>Booked Seats for "+userData.name+" ("+checkMobile+") on "+date+":</strong> "+
+        userData.seats.join(", ") + "<br>Total Amount: â¹"+userData.totalAmount;
+    } else {
+        mySeatsContainer.innerHTML = "â No booked seats found for this Name & Mobile.";
+    }
+    mySeatsContainer.style.display="block";
+}
+
+// --- Admin login ---
+function openAdminLogin(){
+    document.getElementById("bookingSheet").style.display="none";
+    document.getElementById("adminLogin").style.display="block";
+}
+function checkAdminPassword(){
+    let pass=document.getElementById("adminPassword").value;
+    if(pass==="admin123"){
+        document.getElementById("adminLogin").style.display="none";
+        document.getElementById("adminSheet").style.display="block";
+        document.getElementById("adminLoginMsg").innerHTML="";
+        loadAdminBookings();
+        createSeats(document.getElementById("adminSeatSelection"));
+    } else {
+        document.getElementById("adminLoginMsg").innerHTML="â Wrong Password!";
+    }
+}
+function adminLogout(){ backToBooking(); }
+
+// --- Admin functions ---
+function loadAdminBookings(){
+    let date=document.getElementById("adminDate").value;
+    let bookedSeats=JSON.parse(localStorage.getItem(date))||[];
+    let allUsers=[];
+    for(let key in localStorage){
+        if(key.startsWith(date+"_")){
+            allUsers.push(JSON.parse(localStorage.getItem(key)));
+        }
+    }
+    let html="<table><tr><th>Name</th><th>Mobile</th><th>Seats</th><th>Total</th><th>Action</th></tr>";
+    allUsers.forEach(u=>{
+        let mobileKey=u.name+"_"+u.mobile; // optional unique id
+        html+="<tr><td>"+u.name+"</td><td>"+u.mobile+"</td><td>"+u.seats.join(", ")+"</td><td>â¹"+u.totalAmount+"</td>"+
+        "<td><button onclick='adminCancelBooking(\""+date+"_"+u.mobile+"\")'>Cancel</button></td></tr>";
+    });
+    html+="</table>";
+    document.getElementById("adminBookingsContainer").innerHTML=html;
+
+    // Mark booked seats in admin seat selection
+    document.querySelectorAll("#adminSeatSelection .seat").forEach(seat=>{
+        seat.classList.remove("booked");
+        if(bookedSeats.includes(seat.innerText)) seat.classList.add("booked");
+        seat.onclick=seatClickedAdmin;
+    });
+    selectedSeats=[];
+}
+
+function seatClickedAdmin(){
+    if(this.classList.contains("booked")) return;
+    let seatNo=this.innerText;
+    if(this.classList.contains("selected")){
+        this.classList.remove("selected");
+        selectedSeats = selectedSeats.filter(s=>s!==seatNo);
+    } else {
+        this.classList.add("selected");
+        selectedSeats.push(seatNo);
+    }
+}
+
+function adminPreBookSeats(){
+    let name=document.getElementById("adminName").value.trim();
+    let mobile=document.getElementById("adminMobile").value.replace(/\D/g,'').trim();
+    let date=document.getElementById("adminDate").value;
+    if(!name || !mobile || selectedSeats.length==0){document.getElementById("adminMsg").innerHTML="Enter all details and select seats!"; return;}
+    
+    // Save seats
+    let bookedSeats=JSON.parse(localStorage.getItem(date))||[];
+    bookedSeats=bookedSeats.concat(selectedSeats);
+    localStorage.setItem(date, JSON.stringify(bookedSeats));
+
+    let userKey = date+"_"+mobile;
+    let userData = JSON.parse(localStorage.getItem(userKey)) || {name:name, seats:[], totalAmount:0};
+    userData.seats = userData.seats.concat(selectedSeats);
+    userData.totalAmount = userData.seats.length * seatPrice;
+    localStorage.setItem(userKey, JSON.stringify(userData));
+
+    document.querySelectorAll("#adminSeatSelection .selected").forEach(seat=>{
+        seat.classList.remove("selected");
+        seat.classList.add("booked");
+    });
+    selectedSeats=[];
+    document.getElementById("adminMsg").innerHTML="â Seats pre-booked successfully!";
+    loadAdminBookings();
+}
+
+function adminCancelBooking(userKey){
+    if(confirm("Are you sure you want to cancel this booking?")){
+        let date=userKey.split("_")[0];
+        let userData=JSON.parse(localStorage.getItem(userKey));
+        if(userData){
+            let bookedSeats=JSON.parse(localStorage.getItem(date))||[];
+            userData.seats.forEach(s=>{
+                bookedSeats=bookedSeats.filter(b=>b!=s);
+            });
+            localStorage.setItem(date, JSON.stringify(bookedSeats));
+            localStorage.removeItem(userKey);
+            loadAdminBookings();
+        }
+    }
+}
+
+function resetSeats(){
+    let date=document.getElementById("adminDate").value;
+    if(confirm("Reset all bookings for "+date+"?")){
+        for(let key in localStorage){
+            if(key.startsWith(date+"_")){
+                localStorage.removeItem(key);
+            }
+        }
+        localStorage.setItem(date, JSON.stringify([]));
+        loadAdminBookings();
+    }
+}
+
+// Initialize
+createSeats(seatsContainer);
+loadSeats();
+</script>
+
+</body>
+</html>
